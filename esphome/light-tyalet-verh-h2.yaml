@@ -86,7 +86,7 @@ esp32:
       CONFIG_ESP_CONSOLE_UART_DEFAULT: "n"
       CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG: "y"
       CONFIG_ESP_CONSOLE_SECONDARY_NONE: "y"
-      CONFIG_ESP_SYSTEM_PANIC_PRINT_REBOOT: "y"
+      CONFIG_ESP_SYSTEM_PANIC_PRINT_HALT: "y"
 
 external_components:
   # Обновление прошивки по BLE (из Aleck59/smart_osmos) и локальный Zigbee
