@@ -83,7 +83,9 @@ esp32:
   framework:
     type: esp-idf
     sdkconfig_options:
+      CONFIG_ESP_CONSOLE_UART_DEFAULT: "n"
       CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG: "y"
+      CONFIG_ESP_CONSOLE_SECONDARY_NONE: "y"
       CONFIG_ESP_SYSTEM_PANIC_PRINT_REBOOT: "y"
 
 external_components:
@@ -133,6 +135,7 @@ zigbee:
   # 1 = Mains (single phase) — постоянное питание от сети / блока питания
   power_supply: 1
   router: false
+  debug: true
   endpoints:
     # Endpoint 1: диммируемый свет + датчик движения PIR
     - num: 1
