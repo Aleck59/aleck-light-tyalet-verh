@@ -24,9 +24,6 @@ export default {
         m.occupancy({
             endpointNames: ['light'],
         }),
-        m.temperature({
-            endpointNames: ['light'],
-        }),
         m.onOff({
             endpointNames: ['ble_ota'],
             powerOnBehavior: false,

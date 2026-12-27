@@ -4,14 +4,13 @@
 # =============================================================================
 #
 #  Железо   : LED-лента / свет (ШИМ 750 Гц на GPIO4), датчик движения PIR
-#             (GPIO5), настенный выключатель (GPIO11), датчик температуры чипа,
-#             встроенный WS2812 (GPIO8).
-#  Связь    : Zigbee Router (HOMEd / Z2M / ZHA) в обычной работе.
+#             (GPIO5), встроенная кнопка BOOT (GPIO9), встроенный WS2812 (GPIO8).
+#  Связь    : Zigbee (HOMEd / Z2M / ZHA) в обычной работе.
 #             Watchdog: если сеть Zigbee недоступна, контроллер перезагружается
 #             каждые 15 минут, пока сеть не станет доступна.
 #  Прошивка : обновление по Bluetooth (esp32_ble_ota из smart_osmos / domofon-button)
 #             в эксклюзивном режиме радио — вход удалённо через Zigbee-переключатель
-#             BLE OTA (endpoint 2) или локально (5 быстрых переключений выключателя).
+#             BLE OTA (endpoint 2) или локально (5 быстрых нажатий кнопки BOOT).
 #
 #  ВСЕ ПИНЫ, ПАРАМЕТРЫ ШИМ И ТАЙМАУТЫ — В БЛОКЕ substitutions НИЖЕ.
 # =============================================================================
@@ -20,13 +19,11 @@ substitutions:
   # ----------------------------- ПИНЫ ----------------------------------------
   pin_light_pwm: GPIO4       # выход ШИМ на свет (750 Гц)
   pin_pir: GPIO5             # вход датчика движения PIR
-  pin_switch: GPIO11         # вход настенного выключателя (pulldown, inverted)
   pin_boot_button: GPIO9     # встроенная кнопка BOOT на плате ESP32-H2 (активный LOW)
   pin_led: GPIO8             # встроенный адресный светодиод WS2812
 
   # ----------------------------- СВЕТ ----------------------------------------
   pwm_frequency: "750Hz"
-  switch_on_brightness: "25%"
 
   # --------------------------- ТАЙМАУТЫ --------------------------------------
   # Таймаут режима BLE OTA, если прошивка не началась (5 минут), после чего
@@ -40,7 +37,7 @@ substitutions:
   led_brightness: "0.30"     # яркость встроенного WS2812, 0..1
 
   # ----------------------------- ПРОЧЕЕ --------------------------------------
-  fw_version: "1.0.1"
+  fw_version: "1.0.2"
   device_name: aleck-light-tyalet-verh
   friendly_name: "Light Tyalet Verh"
   ble_name: "TYALET LIGHT"   # имя BLE-устройства в режиме обновления
@@ -96,7 +93,7 @@ external_components:
 
 logger:
   level: INFO
-  hardware_uart: UART0
+  hardware_uart: USB_SERIAL_JTAG
 
 # ----------------------------- ГЛОБАЛЬНЫЕ ФЛАГИ ------------------------------
 globals:
@@ -132,9 +129,9 @@ zigbee:
   manufacturer: "Aleck59"
   # 1 = Mains (single phase) — постоянное питание от сети / блока питания
   power_supply: 1
-  router: true
+  router: false
   endpoints:
-    # Endpoint 1: диммируемый свет + датчик движения PIR + температура чипа
+    # Endpoint 1: диммируемый свет + датчик движения PIR
     - num: 1
       device_type: DIMMABLE_LIGHT
       clusters:
@@ -191,17 +188,6 @@ zigbee:
               report: true
               value: 0x00  # 0x00 -> PIR
 
-        - id: TEMPERATURE_MEASUREMENT
-          role: Server
-          attributes:
-            - id: zb_temp
-              attribute_id: 0x0000
-              type: INT16
-              value: 0
-              device: temp
-              scale: 100
-              report: true
-
     # Endpoint 2: удалённый запуск режима BLE OTA из Home Assistant / HOMEd
     - num: 2
       device_type: ON_OFF_OUTPUT
@@ -234,7 +220,7 @@ zigbee:
 # ----------------------------- BLE + BLE OTA ---------------------------------
 # BLE выключен при старте (enable_on_boot: false) — на ESP32-H2 радио 2.4 ГГц
 # общее с Zigbee. Включается только в сервисном режиме BLE OTA (endpoint 2
-# или 5 быстрых переключений выключателя).
+# или 5 быстрых нажатий кнопки BOOT).
 esp32_ble:
   id: ble_hub
   name: ${ble_name}
@@ -303,15 +289,6 @@ light:
     restore_mode: ALWAYS_OFF
 
 # -------------------------------- ДАТЧИКИ ------------------------------------
-sensor:
-  - platform: internal_temperature
-    name: "Internal Temperature"
-    id: temp
-    internal: true
-    filters:
-      - delta: 0.1
-    update_interval: 120s
-
 binary_sensor:
   - platform: gpio
     pin: ${pin_pir}
@@ -319,51 +296,6 @@ binary_sensor:
     name: "PIR Sensor"
     internal: true
     device_class: motion
-
-  - platform: gpio
-    pin:
-      number: ${pin_switch}
-      mode:
-        input: true
-        pulldown: true
-    filters:
-      - invert:
-    id: switch_1
-    internal: true
-    on_multi_click:
-      # 3 быстрых переключения — сброс привязки Zigbee
-      - timing:
-          - ON for at most 0.5s
-          - OFF for at most 0.5s
-          - ON for at most 0.5s
-          - OFF for at most 0.5s
-          - ON for at most 0.5s
-          - OFF for at least 0.5s
-        then:
-          - script.execute: reset_zigbee_pairing
-      # 5 быстрых переключений — вход в режим BLE OTA (резервный способ без Zigbee)
-      - timing:
-          - ON for at most 0.5s
-          - OFF for at most 0.5s
-          - ON for at most 0.5s
-          - OFF for at most 0.5s
-          - ON for at most 0.5s
-          - OFF for at most 0.5s
-          - ON for at most 0.5s
-          - OFF for at most 0.5s
-          - ON for at most 0.5s
-          - OFF for at least 0.5s
-        then:
-          - script.execute: enter_ble_ota
-    on_press:
-      then:
-        - light.turn_on:
-            brightness: ${switch_on_brightness}
-            id: light_out
-    on_release:
-      then:
-        - light.turn_off:
-            id: light_out
 
   # Встроенная кнопка BOOT на плате ESP32-H2 (GPIO9, замыкание на GND)
   - platform: gpio
@@ -434,7 +366,7 @@ script:
                       value: !lambda "return id(last_zb_level);"
                   - zigbee.reportAttr: level_light
 
-  # Сброс сети Zigbee (удержание BOOT 5 с или 3 быстрых переключения выключателя)
+  # Сброс сети Zigbee (удержание BOOT 5 с)
   - id: reset_zigbee_pairing
     mode: single
     then:

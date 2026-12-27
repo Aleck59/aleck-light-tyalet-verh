@@ -3,11 +3,11 @@
     {
       "description": "Aleck59 Light Tyalet Verh H2 (ESP32-H2)",
       "modelNames": ["Light Tyalet Verh"],
-      "properties": ["status", "level", "occupancy", "temperature"],
+      "properties": ["status", "level", "occupancy"],
       "actions": ["status", "level"],
-      "bindings": ["onOff", "level", "occupancy", "temperature"],
-      "reportings": ["status", "level", "occupancy", "temperature"],
-      "exposes": ["light", "occupancy", "temperature"],
+      "bindings": ["onOff", "level", "occupancy"],
+      "reportings": ["status", "level", "occupancy"],
+      "exposes": ["light", "occupancy"],
       "options": {
         "light": ["level"],
         "powerSource": 1
