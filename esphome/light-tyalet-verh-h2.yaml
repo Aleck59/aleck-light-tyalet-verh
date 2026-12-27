@@ -1,0 +1,484 @@
+# =============================================================================
+#  Aleck Light Tyalet Verh H2 — Zigbee-диммер света туалета с PIR и BLE OTA
+#  Плата: ESP32-H2 (4 MB Flash, IEEE 802.15.4 + BLE 5)
+# =============================================================================
+#
+#  Железо   : LED-лента / свет (ШИМ 750 Гц на GPIO4), датчик движения PIR
+#             (GPIO5), настенный выключатель (GPIO11), датчик температуры чипа,
+#             встроенный WS2812 (GPIO8).
+#  Связь    : Zigbee Router (HOMEd / Z2M / ZHA) в обычной работе.
+#             Watchdog: если сеть Zigbee недоступна, контроллер перезагружается
+#             каждые 15 минут, пока сеть не станет доступна.
+#  Прошивка : обновление по Bluetooth (esp32_ble_ota из smart_osmos / domofon-button)
+#             в эксклюзивном режиме радио — вход удалённо через Zigbee-переключатель
+#             BLE OTA (endpoint 2) или локально (5 быстрых переключений выключателя).
+#
+#  ВСЕ ПИНЫ, ПАРАМЕТРЫ ШИМ И ТАЙМАУТЫ — В БЛОКЕ substitutions НИЖЕ.
+# =============================================================================
+
+substitutions:
+  # ----------------------------- ПИНЫ ----------------------------------------
+  pin_light_pwm: GPIO4       # выход ШИМ на свет (750 Гц)
+  pin_pir: GPIO5             # вход датчика движения PIR
+  pin_switch: GPIO11         # вход настенного выключателя (pulldown, inverted)
+  pin_led: GPIO8             # встроенный адресный светодиод WS2812
+
+  # ----------------------------- СВЕТ ----------------------------------------
+  pwm_frequency: "750Hz"
+  switch_on_brightness: "25%"
+
+  # --------------------------- ТАЙМАУТЫ --------------------------------------
+  # Таймаут режима BLE OTA, если прошивка не началась (5 минут), после чего
+  # контроллер сам перезагружается обратно в Zigbee.
+  ota_timeout_ms: "300000"
+  # Watchdog Zigbee: если сеть Zigbee недоступна 15 минут (900000 мс),
+  # контроллер перезагружается и повторяет попытку, пока сеть не станет доступна.
+  zb_watchdog_timeout_ms: "900000"
+
+  # --------------------------- ИНДИКАЦИЯ -------------------------------------
+  led_brightness: "0.30"     # яркость встроенного WS2812, 0..1
+
+  # ----------------------------- ПРОЧЕЕ --------------------------------------
+  fw_version: "1.0.0"
+  device_name: aleck-light-tyalet-verh
+  friendly_name: "Light Tyalet Verh"
+  ble_name: "TYALET LIGHT"   # имя BLE-устройства в режиме обновления
+  ota_password: "OeN12345"   # пароль BLE OTA (как в smart_osmos / domofon-button / fan-pwm)
+
+# =============================================================================
+
+esphome:
+  name: ${device_name}
+  friendly_name: ${friendly_name}
+  comment: "Zigbee-диммер верхнего света туалета на ESP32-H2 с PIR и BLE OTA"
+  min_version: 2026.6.0
+  project:
+    name: "aleck59.light_tyalet_verh"
+    version: ${fw_version}
+  on_boot:
+    - priority: 250
+      then:
+        - lambda: |-
+            id(zb_offline_since_ms) = millis();
+            id(ota_mode) = esphome::zigbee::is_ble_ota_boot();
+            ESP_LOGI("tyalet_light", "Boot: ble_ota=%s", id(ota_mode) ? "true" : "false");
+    - priority: -100
+      then:
+        - if:
+            condition:
+              lambda: "return id(ota_mode);"
+            then:
+              # Загрузились в чистом режиме BLE OTA (Zigbee полностью выключен).
+              - lambda: "id(ota_entered_ms) = millis();"
+              - ble.enable:
+            else:
+              - script.execute: flash_led_green
+
+preferences:
+  flash_write_interval: 15min
+
+esp32:
+  board: esp32-h2-devkitm-1
+  variant: esp32h2
+  flash_size: 4MB
+  partitions: partitions.csv
+  framework:
+    type: esp-idf
+
+external_components:
+  # Обновление прошивки по BLE (из Aleck59/smart_osmos) и локальный Zigbee
+  # с раздельным запуском радио через перезагрузку (RTC-флаг).
+  - source:
+      type: local
+      path: components
+    components: [esp32_ble_ota, zigbee]
+
+logger:
+  level: INFO
+  hardware_uart: UART0
+
+# ----------------------------- ГЛОБАЛЬНЫЕ ФЛАГИ ------------------------------
+globals:
+  - id: zb_joined
+    type: bool
+    initial_value: "false"
+  - id: zb_offline_since_ms
+    type: uint32_t
+    initial_value: "0"
+  - id: last_zb_on
+    type: bool
+    initial_value: "false"
+  - id: last_zb_level
+    type: uint8_t
+    initial_value: "255"
+  - id: ota_mode
+    type: bool
+    initial_value: "false"
+  - id: ota_active
+    type: bool
+    initial_value: "false"
+  - id: ota_entered_ms
+    type: uint32_t
+    initial_value: "0"
+  - id: ota_progress
+    type: float
+    initial_value: "0"
+
+# -------------------------------- ZIGBEE -------------------------------------
+zigbee:
+  id: zb
+  name: ${friendly_name}
+  manufacturer: "Aleck59"
+  # 1 = Mains (single phase) — постоянное питание от сети / блока питания
+  power_supply: 1
+  router: true
+  endpoints:
+    # Endpoint 1: диммируемый свет + датчик движения PIR + температура чипа
+    - num: 1
+      device_type: DIMMABLE_LIGHT
+      clusters:
+        - id: ON_OFF
+          role: Server
+          attributes:
+            - id: level_bool
+              attribute_id: 0x0000
+              type: BOOL
+              value: false
+              report: true
+              on_value:
+                then:
+                  - lambda: "id(last_zb_on) = x;"
+                  - light.control:
+                      id: light_out
+                      state: !lambda "return x;"
+
+        - id: LEVEL
+          role: Server
+          attributes:
+            - id: level_light
+              attribute_id: 0x0000
+              type: UINT8
+              value: 255
+              report: true
+              on_value:
+                then:
+                  - lambda: "id(last_zb_level) = x;"
+                  - if:
+                      condition:
+                        lambda: "return x > 0;"
+                      then:
+                        - light.control:
+                            id: light_out
+                            state: true
+                            brightness: !lambda "return x / 255.0f;"
+                      else:
+                        - light.turn_off: light_out
+
+        - id: OCCUPANCY_SENSING
+          role: Server
+          attributes:
+            - id: zb_occupancy
+              attribute_id: 0x0000
+              type: MAP8
+              report: true
+              value: 0
+              device: pir_sensor
+              lambda: !lambda "return (bool)x ? 1 : 0;"
+            - id: occupancy_sensor_type
+              attribute_id: 0x0001
+              type: ENUM8
+              report: true
+              value: 0x00  # 0x00 -> PIR
+
+        - id: TEMPERATURE_MEASUREMENT
+          role: Server
+          attributes:
+            - id: zb_temp
+              attribute_id: 0x0000
+              type: INT16
+              value: 0
+              device: temp
+              scale: 100
+              report: true
+
+    # Endpoint 2: удалённый запуск режима BLE OTA из Home Assistant / HOMEd
+    - num: 2
+      device_type: ON_OFF_OUTPUT
+      clusters:
+        - id: ON_OFF
+          role: Server
+          attributes:
+            - id: zb_ble_ota
+              attribute_id: 0x0000
+              type: BOOL
+              value: false
+              report: true
+              on_value:
+                then:
+                  - if:
+                      condition:
+                        lambda: "return x && !id(ota_mode);"
+                      then:
+                        - script.execute: enter_ble_ota
+
+  on_join:
+    then:
+      - lambda: |-
+          id(zb_joined) = true;
+          id(zb_offline_since_ms) = millis();
+          ESP_LOGI("tyalet_light", "Zigbee joined!");
+      - script.execute: sync_light_to_zigbee
+      - script.execute: flash_led_green
+
+# ----------------------------- BLE + BLE OTA ---------------------------------
+# BLE выключен при старте (enable_on_boot: false) — на ESP32-H2 радио 2.4 ГГц
+# общее с Zigbee. Включается только в сервисном режиме BLE OTA (endpoint 2
+# или 5 быстрых переключений выключателя).
+esp32_ble:
+  id: ble_hub
+  name: ${ble_name}
+  enable_on_boot: false
+  max_connections: 1
+  advertising: true
+
+esp32_ble_server:
+  id: ble_server
+  manufacturer: "Aleck59"
+  model: "LIGHT-TYALET-VERH-H2"
+  firmware_version: ${fw_version}
+
+ota:
+  - platform: esp32_ble_ota
+    password: ${ota_password}
+    on_begin:
+      - lambda: |-
+          id(ota_active) = true;
+          id(ota_progress) = 0;
+          ESP_LOGI("tyalet_light", "BLE OTA started");
+    on_progress:
+      - lambda: "id(ota_progress) = x;"
+    on_end:
+      - lambda: |-
+          id(ota_progress) = 100;
+          ESP_LOGI("tyalet_light", "BLE OTA finished, rebooting");
+    on_error:
+      - lambda: |-
+          id(ota_active) = false;
+          id(ota_entered_ms) = millis();
+    on_abort:
+      - lambda: |-
+          id(ota_active) = false;
+          id(ota_entered_ms) = millis();
+
+# ------------------------------ СВЕТ (PWM) -----------------------------------
+output:
+  - platform: ledc
+    pin: ${pin_light_pwm}
+    id: pwm_light
+    frequency: ${pwm_frequency}
+
+light:
+  - platform: monochromatic
+    output: pwm_light
+    name: "Light"
+    id: light_out
+    internal: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    default_transition_length: 1s
+    on_state:
+      then:
+        - script.execute: sync_light_to_zigbee
+
+  # Встроенный статусный светодиод WS2812 на GPIO8
+  - platform: esp32_rmt_led_strip
+    id: status_led
+    name: "Status LED"
+    internal: true
+    pin: ${pin_led}
+    num_leds: 1
+    channel_colors: GRB
+    chipset: WS2812
+    default_transition_length: 0s
+    restore_mode: ALWAYS_OFF
+
+# -------------------------------- ДАТЧИКИ ------------------------------------
+sensor:
+  - platform: internal_temperature
+    name: "Internal Temperature"
+    id: temp
+    internal: true
+    filters:
+      - delta: 0.1
+    update_interval: 120s
+
+binary_sensor:
+  - platform: gpio
+    pin: ${pin_pir}
+    id: pir_sensor
+    name: "PIR Sensor"
+    internal: true
+    device_class: motion
+
+  - platform: gpio
+    pin:
+      number: ${pin_switch}
+      mode:
+        input: true
+        pulldown: true
+    filters:
+      - invert:
+    id: switch_1
+    internal: true
+    on_multi_click:
+      # 3 быстрых переключения — сброс привязки Zigbee
+      - timing:
+          - ON for at most 0.5s
+          - OFF for at most 0.5s
+          - ON for at most 0.5s
+          - OFF for at most 0.5s
+          - ON for at most 0.5s
+          - OFF for at least 0.5s
+        then:
+          - lambda: |-
+              id(zb_joined) = false;
+              id(zb_offline_since_ms) = millis();
+          - zigbee.reset: zb
+      # 5 быстрых переключений — вход в режим BLE OTA (резервный способ без Zigbee)
+      - timing:
+          - ON for at most 0.5s
+          - OFF for at most 0.5s
+          - ON for at most 0.5s
+          - OFF for at most 0.5s
+          - ON for at most 0.5s
+          - OFF for at most 0.5s
+          - ON for at most 0.5s
+          - OFF for at most 0.5s
+          - ON for at most 0.5s
+          - OFF for at least 0.5s
+        then:
+          - script.execute: enter_ble_ota
+    on_press:
+      then:
+        - light.turn_on:
+            brightness: ${switch_on_brightness}
+            id: light_out
+    on_release:
+      then:
+        - light.turn_off:
+            id: light_out
+
+# ------------------------------ СКРИПТЫ --------------------------------------
+script:
+  # Синхронизация состояния света -> Zigbee (без циклического эха)
+  - id: sync_light_to_zigbee
+    mode: restart
+    then:
+      - if:
+          condition:
+            lambda: "return !id(ota_mode) && id(zb_joined);"
+          then:
+            - if:
+                condition:
+                  lambda: "return id(light_out).current_values.is_on() != id(last_zb_on);"
+                then:
+                  - lambda: "id(last_zb_on) = id(light_out).current_values.is_on();"
+                  - zigbee.setAttr:
+                      id: level_bool
+                      value: !lambda "return id(last_zb_on);"
+                  - zigbee.reportAttr: level_bool
+            - if:
+                condition:
+                  lambda: |-
+                    const uint8_t lvl = (uint8_t) lroundf(
+                        id(light_out).current_values.get_brightness() * 255.0f);
+                    return id(light_out).current_values.is_on() && lvl != id(last_zb_level);
+                then:
+                  - lambda: |-
+                      id(last_zb_level) = (uint8_t) lroundf(
+                          id(light_out).current_values.get_brightness() * 255.0f);
+                  - zigbee.setAttr:
+                      id: level_light
+                      value: !lambda "return id(last_zb_level);"
+                  - zigbee.reportAttr: level_light
+
+  # Вход в сервисный режим BLE OTA (перезагрузка в чистый BLE без Zigbee)
+  - id: enter_ble_ota
+    mode: single
+    then:
+      - if:
+          condition:
+            lambda: "return id(ota_mode);"
+          then:
+            - lambda: "id(ota_entered_ms) = millis();"
+          else:
+            - logger.log: "Rebooting into exclusive BLE OTA mode..."
+            - delay: 200ms
+            - lambda: "esphome::zigbee::request_ble_ota_reboot();"
+
+  # Короткая зелёная вспышка при включении / подключении к Zigbee
+  - id: flash_led_green
+    mode: restart
+    then:
+      - light.turn_on:
+          id: status_led
+          brightness: ${led_brightness}
+          red: 0%
+          green: 100%
+          blue: 0%
+      - delay: 500ms
+      - light.turn_off: status_led
+
+# --------------------------- ПЕРИОДИЧЕСКИЕ ЗАДАЧИ ----------------------------
+interval:
+  # 1) Таймаут режима BLE OTA (5 мин -> возврат в Zigbee)
+  # 2) Watchdog Zigbee: если сеть Zigbee недоступна 15 минут -> перезагрузка
+  - interval: 1s
+    then:
+      - lambda: |-
+          const uint32_t now = millis();
+          if (id(ota_mode)) {
+            if (!id(ota_active) && (now - id(ota_entered_ms)) > (uint32_t) ${ota_timeout_ms}) {
+              ESP_LOGI("tyalet_light", "BLE OTA timeout — rebooting back to Zigbee mode");
+              esp_restart();
+            }
+            return;
+          }
+
+          const bool online = id(zb_joined) && id(zb).is_connected();
+          if (online) {
+            id(zb_offline_since_ms) = now;
+          } else if ((now - id(zb_offline_since_ms)) >= (uint32_t) ${zb_watchdog_timeout_ms}) {
+            ESP_LOGW("tyalet_light",
+                     "Zigbee unavailable for %u s — rebooting to retry...",
+                     (unsigned) ((now - id(zb_offline_since_ms)) / 1000));
+            esp_restart();
+          }
+
+  # Индикация режима BLE OTA встроенным светодиодом WS2812
+  - interval: 150ms
+    then:
+      - lambda: |-
+          static bool shown = false;
+          const uint32_t now = millis();
+          bool want = false;
+          if (id(ota_active)) {
+            // Быстрое синее мигание — идёт загрузка прошивки
+            want = (now % 300) < 150;
+          } else if (id(ota_mode)) {
+            // Медленное синее мигание — ожидание подключения по Bluetooth
+            want = (now % 1200) < 300;
+          }
+          if (want == shown)
+            return;
+          shown = want;
+          if (!want) {
+            auto call = id(status_led).turn_off();
+            call.set_transition_length(0);
+            call.perform();
+          } else {
+            auto call = id(status_led).turn_on();
+            call.set_transition_length(0);
+            call.set_brightness(${led_brightness});
+            call.set_rgb(0.0f, 0.0f, 1.0f);
+            call.perform();
+          }
