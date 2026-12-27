@@ -3,16 +3,25 @@
     {
       "description": "Aleck59 Light Tyalet Verh H2 (ESP32-H2)",
       "modelNames": ["Light Tyalet Verh"],
+      "options": {
+        "endpointName": {
+          "1": "Light",
+          "2": "BLE OTA"
+        },
+        "powerSource": 1
+      }
+    },
+    {
+      "modelNames": ["Light Tyalet Verh"],
       "properties": ["status", "level", "occupancy"],
       "actions": ["status", "level"],
-      "bindings": ["onOff", "level", "occupancy"],
+      "bindings": ["status", "level", "occupancy"],
       "reportings": ["status", "level", "occupancy"],
       "exposes": ["light", "occupancy"],
       "options": {
-        "light": ["level"],
-        "powerSource": 1
+        "light": ["level"]
       },
-      "endpointId": 1
+      "endpointId": [1]
     },
     {
       "modelNames": ["Light Tyalet Verh"],
