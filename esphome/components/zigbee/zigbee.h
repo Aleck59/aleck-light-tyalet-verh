@@ -45,7 +45,9 @@ using zdo_info_user_ctx_t = struct ZdoInfoCtxS {
 #define ED_AGING_TIMEOUT EZB_NWK_ED_TIMEOUT_64MIN
 
 #define MAX_CHILDREN 10
-#define EZB_PRIMARY_CHANNEL_MASK (0x07FFF800U)  /* Zigbee primary channel mask use in the example */
+#ifndef EZB_PRIMARY_CHANNEL_MASK
+#define EZB_PRIMARY_CHANNEL_MASK (0x07FFF800U)  /* Zigbee primary channel mask (all channels 11..26) */
+#endif
 #define ESP_ZIGBEE_STORAGE_PARTITION_NAME "nvs" /* Use default nvs partition */
 
 #define EZB_DEFAULT_RADIO_CONFIG() \

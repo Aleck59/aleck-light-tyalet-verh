@@ -333,6 +333,7 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_VERSION, default=0): cv.int_,
             cv.Optional(CONF_AREA, default=0): cv.int_,  # make enum
             cv.Optional(CONF_ROUTER, default=False): cv.boolean,
+        cv.Optional("channel"): cv.int_range(min=11, max=26),
             # cv.Optional(CONF_TRUST_CENTER_KEY): cv.bind_key,
             cv.Optional(CONF_DEVICE_VERSION): cv.int_,
             cv.Optional(CONF_DEBUG, default=False): cv.boolean,
@@ -583,6 +584,9 @@ async def to_code(config):
         cg.add_define("CONFIG_WIFI_COEX")
     if config.get(CONF_DEBUG):
         add_idf_sdkconfig_option("CONFIG_ZB_DEBUG_MODE", True)
+
+    if "channel" in config:
+        cg.add_define("EZB_PRIMARY_CHANNEL_MASK", cg.RawExpression(f"(1U << {config['channel']})"))
 
     # create endpoints
     global ep_list  # noqa: PLW0603

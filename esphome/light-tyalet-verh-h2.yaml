@@ -37,7 +37,8 @@ substitutions:
   led_brightness: "0.30"     # яркость встроенного WS2812, 0..1
 
   # ----------------------------- ПРОЧЕЕ --------------------------------------
-  fw_version: "1.0.4"
+  zb_channel: "25"           # канал Zigbee-сети координатора (11..26; закомментировать для всех каналов)
+  fw_version: "1.0.5"
   device_name: aleck-light-tyalet-verh
   friendly_name: "Light Tyalet Verh"
   ble_name: "TYALET LIGHT"   # имя BLE-устройства в режиме обновления
@@ -130,6 +131,7 @@ zigbee:
   # 1 = Mains (single phase) — постоянное питание от сети / блока питания
   power_supply: 1
   router: true
+  channel: ${zb_channel}
   endpoints:
     # Endpoint 1: диммируемый свет + датчик движения PIR
     - num: 1
