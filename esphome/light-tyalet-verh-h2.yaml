@@ -21,6 +21,7 @@ substitutions:
   pin_light_pwm: GPIO4       # выход ШИМ на свет (750 Гц)
   pin_pir: GPIO5             # вход датчика движения PIR
   pin_switch: GPIO11         # вход настенного выключателя (pulldown, inverted)
+  pin_boot_button: GPIO9     # встроенная кнопка BOOT на плате ESP32-H2 (активный LOW)
   pin_led: GPIO8             # встроенный адресный светодиод WS2812
 
   # ----------------------------- СВЕТ ----------------------------------------
@@ -39,7 +40,7 @@ substitutions:
   led_brightness: "0.30"     # яркость встроенного WS2812, 0..1
 
   # ----------------------------- ПРОЧЕЕ --------------------------------------
-  fw_version: "1.0.0"
+  fw_version: "1.0.1"
   device_name: aleck-light-tyalet-verh
   friendly_name: "Light Tyalet Verh"
   ble_name: "TYALET LIGHT"   # имя BLE-устройства в режиме обновления
@@ -339,10 +340,7 @@ binary_sensor:
           - ON for at most 0.5s
           - OFF for at least 0.5s
         then:
-          - lambda: |-
-              id(zb_joined) = false;
-              id(zb_offline_since_ms) = millis();
-          - zigbee.reset: zb
+          - script.execute: reset_zigbee_pairing
       # 5 быстрых переключений — вход в режим BLE OTA (резервный способ без Zigbee)
       - timing:
           - ON for at most 0.5s
@@ -366,6 +364,41 @@ binary_sensor:
       then:
         - light.turn_off:
             id: light_out
+
+  # Встроенная кнопка BOOT на плате ESP32-H2 (GPIO9, замыкание на GND)
+  - platform: gpio
+    id: boot_button
+    name: "Boot Button"
+    internal: true
+    pin:
+      number: ${pin_boot_button}
+      mode:
+        input: true
+        pullup: true
+      inverted: true
+    filters:
+      - delayed_on: 20ms
+      - delayed_off: 20ms
+    on_multi_click:
+      # Удержание 5 секунд — сброс привязки Zigbee
+      - timing:
+          - ON for at least 5s
+        then:
+          - script.execute: reset_zigbee_pairing
+      # 5 быстрых нажатий — вход в режим BLE OTA
+      - timing:
+          - ON for at most 0.5s
+          - OFF for at most 0.5s
+          - ON for at most 0.5s
+          - OFF for at most 0.5s
+          - ON for at most 0.5s
+          - OFF for at most 0.5s
+          - ON for at most 0.5s
+          - OFF for at most 0.5s
+          - ON for at most 0.5s
+          - OFF for at least 0.3s
+        then:
+          - script.execute: enter_ble_ota
 
 # ------------------------------ СКРИПТЫ --------------------------------------
 script:
@@ -400,6 +433,30 @@ script:
                       id: level_light
                       value: !lambda "return id(last_zb_level);"
                   - zigbee.reportAttr: level_light
+
+  # Сброс сети Zigbee (удержание BOOT 5 с или 3 быстрых переключения выключателя)
+  - id: reset_zigbee_pairing
+    mode: single
+    then:
+      - if:
+          condition:
+            lambda: "return id(ota_mode);"
+          then:
+            - lambda: "esp_restart();"
+          else:
+            - lambda: |-
+                id(zb_joined) = false;
+                id(zb_offline_since_ms) = millis();
+                ESP_LOGW("tyalet_light", "Resetting Zigbee pairing...");
+            - light.turn_on:
+                id: status_led
+                brightness: ${led_brightness}
+                red: 100%
+                green: 0%
+                blue: 0%
+            - delay: 500ms
+            - light.turn_off: status_led
+            - zigbee.reset: zb
 
   # Вход в сервисный режим BLE OTA (перезагрузка в чистый BLE без Zigbee)
   - id: enter_ble_ota
