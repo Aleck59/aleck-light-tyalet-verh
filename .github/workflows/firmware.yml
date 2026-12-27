@@ -27,7 +27,7 @@ jobs:
           python-version: "3.13"
 
       - name: Установить ESPHome
-        run: pip install --upgrade esphome
+        run: pip install "esphome==2026.11.1"
 
       - name: Проверить конфигурацию
         run: esphome config esphome/light-tyalet-verh-h2.yaml
@@ -54,7 +54,7 @@ jobs:
             pio-${{ runner.os }}-
 
       - name: Установить ESPHome
-        run: pip install --upgrade esphome
+        run: pip install "esphome==2026.11.1"
 
       - name: Собрать прошивку
         run: esphome compile esphome/light-tyalet-verh-h2.yaml

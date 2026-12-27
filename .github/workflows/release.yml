@@ -44,7 +44,7 @@ jobs:
             pio-${{ runner.os }}-
 
       - name: Установить ESPHome
-        run: pip install --upgrade esphome
+        run: pip install "esphome==2026.11.1"
 
       - name: Собрать прошивку
         run: |
