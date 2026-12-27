@@ -146,12 +146,18 @@ bool ZigBeeComponent::app_signal_handler(const ezb_app_signal_t *app_signal) {
     case EZB_ZDO_SIGNAL_LEAVE: {
       const ezb_zdo_signal_leave_params_t *leave_params =
           (const ezb_zdo_signal_leave_params_t *) ezb_app_signal_get_params(app_signal);
-      global_zigbee->connected_ = false;
-      ESP_LOGW(TAG, "ZDO LEAVE signal: leave_type=%u", leave_params->leave_type);
-      if (leave_params->leave_type == EZB_ZDO_LEAVE_TYPE_RESET) {
-        ESP_LOGW(TAG, "Reset device requested by LEAVE signal");
-        vTaskDelay(pdMS_TO_TICKS(500));
+      const bool was_connected = global_zigbee->connected_.exchange(false);
+      ESP_LOGW(TAG, "ZDO LEAVE signal: leave_type=%u (was_connected=%s)", leave_params->leave_type,
+               was_connected ? "true" : "false");
+      if (leave_params->leave_type == EZB_ZDO_LEAVE_TYPE_RESET && was_connected) {
+        ESP_LOGW(TAG, "Reset device requested by coordinator");
         esp_zigbee_factory_reset();
+      } else if (!was_connected) {
+        // Leave/Auth failure during initial join: do not reboot into a safe_mode boot loop;
+        // retry steering cleanly.
+        global_zigbee->set_timeout("zb_init", 2000, []() {
+          ZigBeeComponent::esp_zigbee_alarm_bdb_commissioning(EZB_BDB_MODE_NETWORK_STEERING);
+        });
       }
     } break;
     default:

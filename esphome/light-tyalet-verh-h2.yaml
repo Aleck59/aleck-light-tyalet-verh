@@ -82,11 +82,6 @@ esp32:
   partitions: partitions.csv
   framework:
     type: esp-idf
-    sdkconfig_options:
-      CONFIG_ESP_CONSOLE_UART_DEFAULT: "n"
-      CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG: "y"
-      CONFIG_ESP_CONSOLE_SECONDARY_NONE: "y"
-      CONFIG_ESP_SYSTEM_PANIC_PRINT_HALT: "y"
 
 external_components:
   # Обновление прошивки по BLE (из Aleck59/smart_osmos) и локальный Zigbee
@@ -97,7 +92,7 @@ external_components:
     components: [esp32_ble_ota, zigbee]
 
 logger:
-  level: DEBUG
+  level: INFO
   hardware_uart: USB_SERIAL_JTAG
 
 # ----------------------------- ГЛОБАЛЬНЫЕ ФЛАГИ ------------------------------
@@ -134,8 +129,7 @@ zigbee:
   manufacturer: "Aleck59"
   # 1 = Mains (single phase) — постоянное питание от сети / блока питания
   power_supply: 1
-  router: false
-  debug: true
+  router: true
   endpoints:
     # Endpoint 1: диммируемый свет + датчик движения PIR
     - num: 1
