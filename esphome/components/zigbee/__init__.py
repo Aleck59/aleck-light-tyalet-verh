@@ -334,6 +334,7 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_AREA, default=0): cv.int_,  # make enum
             cv.Optional(CONF_ROUTER, default=False): cv.boolean,
         cv.Optional("channel"): cv.int_range(min=11, max=26),
+        cv.Optional("mac_xor", default=0): cv.int_range(min=0, max=255),
             # cv.Optional(CONF_TRUST_CENTER_KEY): cv.bind_key,
             cv.Optional(CONF_DEVICE_VERSION): cv.int_,
             cv.Optional(CONF_DEBUG, default=False): cv.boolean,
@@ -587,6 +588,8 @@ async def to_code(config):
 
     if "channel" in config:
         cg.add_define("EZB_PRIMARY_CHANNEL_MASK", cg.RawExpression(f"(1U << {config['channel']})"))
+    if config.get("mac_xor", 0):
+        cg.add_define("ZB_MAC_XOR", config["mac_xor"])
 
     # create endpoints
     global ep_list  # noqa: PLW0603

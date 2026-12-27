@@ -16,6 +16,7 @@
 #include "esp_sleep.h"
 #endif
 #include "esp_attr.h"
+#include "esp_mac.h"
 #include "esp_system.h"
 #ifdef CONFIG_BT_ENABLED
 #include "esp_bt.h"
@@ -545,6 +546,16 @@ void ZigBeeComponent::setup() {
   device_config.zed_config = zb_zed_cfg;
 #endif
   esp_zigbee_config_t config = {.device_config = device_config, .platform_config = platform_config};
+#if defined(ZB_MAC_XOR) && (ZB_MAC_XOR != 0)
+  {
+    uint8_t eui64[8] = {0};
+    if (esp_read_mac(eui64, ESP_MAC_IEEE802154) == ESP_OK) {
+      eui64[7] ^= (uint8_t) (ZB_MAC_XOR);
+      esp_err_t mret = esp_iface_mac_addr_set(eui64, ESP_MAC_IEEE802154);
+      ESP_LOGI(TAG, "Applied custom IEEE802.15.4 MAC (xor=0x%02X, ret=%d)", (unsigned) (ZB_MAC_XOR), (int) mret);
+    }
+  }
+#endif
   if (esp_zigbee_init(&config) != ESP_OK) {
     ESP_LOGE(TAG, "Could not initialize Zigbee");
     this->mark_failed();
