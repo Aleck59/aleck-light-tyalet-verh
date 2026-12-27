@@ -18,10 +18,10 @@
       "modelNames": ["Light Tyalet Verh"],
       "properties": ["status"],
       "actions": ["status"],
-      "bindings": ["onOff"],
+      "bindings": ["status"],
       "reportings": ["status"],
       "exposes": ["switch"],
-      "endpointId": 2
+      "endpointId": [2]
     }
   ]
 }
