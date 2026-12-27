@@ -37,7 +37,7 @@ substitutions:
   led_brightness: "0.30"     # яркость встроенного WS2812, 0..1
 
   # ----------------------------- ПРОЧЕЕ --------------------------------------
-  fw_version: "1.0.3"
+  fw_version: "1.0.4"
   device_name: aleck-light-tyalet-verh
   friendly_name: "Light Tyalet Verh"
   ble_name: "TYALET LIGHT"   # имя BLE-устройства в режиме обновления
@@ -84,6 +84,7 @@ esp32:
     type: esp-idf
     sdkconfig_options:
       CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG: "y"
+      CONFIG_ESP_SYSTEM_PANIC_PRINT_REBOOT: "y"
 
 external_components:
   # Обновление прошивки по BLE (из Aleck59/smart_osmos) и локальный Zigbee
@@ -131,7 +132,7 @@ zigbee:
   manufacturer: "Aleck59"
   # 1 = Mains (single phase) — постоянное питание от сети / блока питания
   power_supply: 1
-  router: true
+  router: false
   endpoints:
     # Endpoint 1: диммируемый свет + датчик движения PIR
     - num: 1
