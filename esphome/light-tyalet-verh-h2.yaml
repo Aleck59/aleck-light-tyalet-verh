@@ -38,7 +38,7 @@ substitutions:
 
   # ----------------------------- ПРОЧЕЕ --------------------------------------
   zb_mac_xor: "0"            # 0 = заводской MAC; 1..255 = XOR последнего байта IEEE MAC
-  fw_version: "1.0.6"
+  fw_version: "1.0.7"
   device_name: aleck-light-tyalet-verh
   friendly_name: "Light Tyalet Verh"
   ble_name: "TYALET LIGHT"   # имя BLE-устройства в режиме обновления
@@ -151,6 +151,15 @@ zigbee:
                   - light.control:
                       id: light_out
                       state: !lambda "return x;"
+                  - zigbee.reportAttr: level_bool
+                  - if:
+                      condition:
+                        lambda: "return x;"
+                      then:
+                        - zigbee.setAttr:
+                            id: level_light
+                            value: !lambda "return (uint8_t) lroundf(id(light_out).remote_values.get_brightness() * 255.0f);"
+                        - zigbee.reportAttr: level_light
 
         - id: LEVEL
           role: Server
@@ -162,17 +171,29 @@ zigbee:
               report: true
               on_value:
                 then:
-                  - lambda: "id(last_zb_level) = x;"
                   - if:
                       condition:
                         lambda: "return x > 0;"
                       then:
+                        - lambda: |-
+                            id(last_zb_on) = true;
+                            id(last_zb_level) = x;
                         - light.control:
                             id: light_out
                             state: true
                             brightness: !lambda "return x / 255.0f;"
+                        - zigbee.setAttr:
+                            id: level_bool
+                            value: true
+                        - zigbee.reportAttr: level_bool
+                        - zigbee.reportAttr: level_light
                       else:
+                        - lambda: "id(last_zb_on) = false;"
                         - light.turn_off: light_out
+                        - zigbee.setAttr:
+                            id: level_bool
+                            value: false
+                        - zigbee.reportAttr: level_bool
 
         - id: OCCUPANCY_SENSING
           role: Server
@@ -336,7 +357,10 @@ binary_sensor:
 
 # ------------------------------ СКРИПТЫ --------------------------------------
 script:
-  # Синхронизация состояния света -> Zigbee (без циклического эха)
+  # Синхронизация состояния света -> Zigbee (без циклического эха).
+  # ВАЖНО: используем remote_values (целевое значение), а не current_values —
+  # при default_transition_length: 1s в момент on_state current_values ещё держит
+  # старую яркость до начала плавного перехода.
   - id: sync_light_to_zigbee
     mode: restart
     then:
@@ -346,9 +370,9 @@ script:
           then:
             - if:
                 condition:
-                  lambda: "return id(light_out).current_values.is_on() != id(last_zb_on);"
+                  lambda: "return id(light_out).remote_values.is_on() != id(last_zb_on);"
                 then:
-                  - lambda: "id(last_zb_on) = id(light_out).current_values.is_on();"
+                  - lambda: "id(last_zb_on) = id(light_out).remote_values.is_on();"
                   - zigbee.setAttr:
                       id: level_bool
                       value: !lambda "return id(last_zb_on);"
@@ -357,12 +381,12 @@ script:
                 condition:
                   lambda: |-
                     const uint8_t lvl = (uint8_t) lroundf(
-                        id(light_out).current_values.get_brightness() * 255.0f);
-                    return id(light_out).current_values.is_on() && lvl != id(last_zb_level);
+                        id(light_out).remote_values.get_brightness() * 255.0f);
+                    return id(light_out).remote_values.is_on() && lvl != id(last_zb_level);
                 then:
                   - lambda: |-
                       id(last_zb_level) = (uint8_t) lroundf(
-                          id(light_out).current_values.get_brightness() * 255.0f);
+                          id(light_out).remote_values.get_brightness() * 255.0f);
                   - zigbee.setAttr:
                       id: level_light
                       value: !lambda "return id(last_zb_level);"
