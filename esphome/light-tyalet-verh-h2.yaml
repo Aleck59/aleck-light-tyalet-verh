@@ -151,15 +151,7 @@ zigbee:
                   - light.control:
                       id: light_out
                       state: !lambda "return x;"
-                  - zigbee.reportAttr: level_bool
-                  - if:
-                      condition:
-                        lambda: "return x;"
-                      then:
-                        - zigbee.setAttr:
-                            id: level_light
-                            value: !lambda "return (uint8_t) lroundf(id(light_out).remote_values.get_brightness() * 255.0f);"
-                        - zigbee.reportAttr: level_light
+                  - script.execute: report_light_to_zigbee
 
         - id: LEVEL
           role: Server
@@ -182,18 +174,10 @@ zigbee:
                             id: light_out
                             state: true
                             brightness: !lambda "return x / 255.0f;"
-                        - zigbee.setAttr:
-                            id: level_bool
-                            value: true
-                        - zigbee.reportAttr: level_bool
-                        - zigbee.reportAttr: level_light
                       else:
                         - lambda: "id(last_zb_on) = false;"
                         - light.turn_off: light_out
-                        - zigbee.setAttr:
-                            id: level_bool
-                            value: false
-                        - zigbee.reportAttr: level_bool
+                  - script.execute: report_light_to_zigbee
 
         - id: OCCUPANCY_SENSING
           role: Server
@@ -357,6 +341,33 @@ binary_sensor:
 
 # ------------------------------ СКРИПТЫ --------------------------------------
 script:
+  # Явный репорт актуального состояния и яркости света в Zigbee после команды
+  - id: report_light_to_zigbee
+    mode: restart
+    then:
+      - if:
+          condition:
+            lambda: "return !id(ota_mode) && id(zb_joined);"
+          then:
+            - lambda: |-
+                id(last_zb_on) = id(light_out).remote_values.is_on();
+                if (id(last_zb_on)) {
+                  id(last_zb_level) = (uint8_t) lroundf(
+                      id(light_out).remote_values.get_brightness() * 255.0f);
+                }
+            - zigbee.setAttr:
+                id: level_bool
+                value: !lambda "return id(last_zb_on);"
+            - zigbee.reportAttr: level_bool
+            - if:
+                condition:
+                  lambda: "return id(last_zb_on);"
+                then:
+                  - zigbee.setAttr:
+                      id: level_light
+                      value: !lambda "return id(last_zb_level);"
+                  - zigbee.reportAttr: level_light
+
   # Синхронизация состояния света -> Zigbee (без циклического эха).
   # ВАЖНО: используем remote_values (целевое значение), а не current_values —
   # при default_transition_length: 1s в момент on_state current_values ещё держит
