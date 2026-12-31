@@ -37,8 +37,9 @@ substitutions:
   led_brightness: "0.30"     # яркость встроенного WS2812, 0..1
 
   # ----------------------------- ПРОЧЕЕ --------------------------------------
+  zb_tx_power: "14"          # мощность передатчика Zigbee в dBm (-15..20)
   zb_mac_xor: "0"            # 0 = заводской MAC; 1..255 = XOR последнего байта IEEE MAC
-  fw_version: "1.0.7"
+  fw_version: "1.0.8"
   device_name: aleck-light-tyalet-verh
   friendly_name: "Light Tyalet Verh"
   ble_name: "TYALET LIGHT"   # имя BLE-устройства в режиме обновления
@@ -131,6 +132,7 @@ zigbee:
   # 1 = Mains (single phase) — постоянное питание от сети / блока питания
   power_supply: 1
   router: true
+  tx_power: ${zb_tx_power}
   mac_xor: ${zb_mac_xor}
   endpoints:
     # Endpoint 1: диммируемый свет + датчик движения PIR

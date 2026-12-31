@@ -16,6 +16,7 @@
 #include "esp_sleep.h"
 #endif
 #include "esp_attr.h"
+#include "esp_ieee802154.h"
 #include "esp_mac.h"
 #include "esp_system.h"
 #ifdef CONFIG_BT_ENABLED
@@ -488,6 +489,11 @@ static void ezb_task_(void *pvParameters) {
     // this->mark_failed();
     vTaskDelete(NULL);
   }
+#ifdef ZB_TX_POWER
+  esp_ieee802154_set_txpower((int8_t) (ZB_TX_POWER));
+  ESP_LOGI(TAG, "IEEE 802.15.4 TX power set to %d dBm (actual=%d dBm)", (int) (ZB_TX_POWER),
+           (int) esp_ieee802154_get_txpower());
+#endif
 
   // Increase priority to example default. 5 is also used for openthread component and BLE
   // Todo: Verify this is ok, wifi runs at 23.
